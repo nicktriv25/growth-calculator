@@ -1,0 +1,200 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width,initial-scale=1.0"/>
+<title>Growth Calculator — Nicholas Trivisonno</title>
+<meta name="description" content="Interactive investment growth calculator. Set your starting balance, monthly contributions, and return rate to visualize compound growth, explore model portfolios, and see the cost of waiting."/>
+<meta property="og:title" content="Growth Calculator"/>
+<meta property="og:description" content="See how consistent investing compounds over time. Interactive projections, model portfolios, and cost-of-waiting analysis."/>
+<meta property="og:type" content="website"/>
+<meta name="author" content="Nicholas Trivisonno"/>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/react/18.2.0/umd/react.production.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/react-dom/18.2.0/umd/react-dom.production.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/babel-standalone/7.23.9/babel.min.js"></script>
+<link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Fraunces:opsz,wght@9..144,400;9..144,700;9..144,900&display=swap" rel="stylesheet"/>
+<style>
+:root{--bg:#fafaf8;--surface:#fff;--border:#e8e5df;--border2:#d4d0c8;--text:#1a1a1a;--text2:#5c5c5c;--text3:#9a9a9a;--accent:#c9a55a;--navy:#2c3e50;--green:#3d8b6e;--red:#c0392b;--font:'Plus Jakarta Sans',system-ui,sans-serif;--display:'Fraunces',Georgia,serif}
+*,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
+body{font-family:var(--font);background:var(--bg);color:var(--text);min-height:100vh;-webkit-font-smoothing:antialiased}
+::selection{background:var(--accent);color:#fff}
+@keyframes fadeIn{from{opacity:0;transform:translateY(12px)}to{opacity:1;transform:translateY(0)}}
+input[type="range"]{-webkit-appearance:none;appearance:none;height:3px;background:var(--border2);border-radius:99px;outline:none;width:100%;cursor:pointer}
+input[type="range"]::-webkit-slider-thumb{-webkit-appearance:none;width:20px;height:20px;border-radius:50%;background:var(--navy);cursor:pointer;border:2.5px solid var(--bg);box-shadow:0 1px 4px rgba(0,0,0,.15)}
+::-webkit-scrollbar{width:6px}::-webkit-scrollbar-track{background:transparent}::-webkit-scrollbar-thumb{background:rgba(0,0,0,.08);border-radius:3px}
+/* Responsive */
+.grid-2{display:grid;grid-template-columns:1fr 1fr;gap:24px}
+.grid-3{display:grid;grid-template-columns:1fr 1fr 1fr;gap:16px}
+.grid-2-port{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.grid-2-mile{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.tab-bar{display:flex;gap:0;margin-bottom:36px;border-bottom:1px solid var(--border);overflow:hidden}
+@media(max-width:640px){
+  .grid-2{grid-template-columns:1fr;gap:20px}
+  .grid-3{grid-template-columns:1fr;gap:12px}
+  .grid-2-port{grid-template-columns:1fr}
+  .grid-2-mile{grid-template-columns:1fr}
+  .tab-bar{margin-bottom:24px}
+  .tab-bar button{padding:10px 14px !important;font-size:10px !important}
+  .main-wrap{padding:28px 16px !important}
+  .title-h1{font-size:32px !important}
+  .summary-val{font-size:22px !important}
+  .slider-val{font-size:24px !important;height:32px !important}
+  .takeaway-grid{grid-template-columns:1fr !important}
+}
+@media(max-width:400px){
+  .title-h1{font-size:28px !important}
+  .summary-val{font-size:20px !important}
+  .slider-val{font-size:22px !important}
+}
+</style>
+</head>
+<body>
+<div id="root"></div>
+<script type="text/babel">
+const{useState,useMemo,useRef,useCallback}=React;
+const fmt=n=>{if(!isFinite(n)||isNaN(n))return"$0";const a=Math.abs(n);if(a>=1e12)return"$"+(n/1e12).toFixed(1)+"T";if(a>=1e9)return"$"+(n/1e9).toFixed(1)+"B";if(a>=1e6)return"$"+(n/1e6).toFixed(1)+"M";if(a>=1e3)return"$"+(n/1e3).toFixed(0)+"K";return"$"+n.toFixed(0)};
+const fmtSmart=n=>{if(!isFinite(n)||isNaN(n))return"$0";const a=Math.abs(n);if(a>=1e12)return"$"+(n/1e12).toFixed(2)+"T";if(a>=1e9)return"$"+(n/1e9).toFixed(2)+"B";if(a>=1e6)return"$"+(n/1e6).toFixed(2)+"M";return"$"+n.toLocaleString("en-US",{maximumFractionDigits:0})};
+function Label({children}){return<div style={{fontSize:10,fontWeight:700,letterSpacing:"0.14em",textTransform:"uppercase",color:"var(--text3)"}}>{children}</div>}
+
+function calcFV(ini,moInvest,rate,yr){const r=rate/100;const fvI=ini*Math.pow(1+r,yr);const aC=moInvest*12;const fvA=r===0?aC*yr:aC*((Math.pow(1+r,yr)-1)/r);return fvI+fvA;}
+function calcData(ini,moInvest,rate,yr){const pts=[];const r=rate/100;const aC=moInvest*12;for(let y=0;y<=yr;y++){const fvI=ini*Math.pow(1+r,y);const fvA=r===0?aC*y:aC*((Math.pow(1+r,y)-1)/r);const t=fvI+fvA,c=ini+aC*y;pts.push({year:y,total:t,contributed:c,growth:t-c});}return pts;}
+
+function SliderRow({value,setValue,min,sliderMax,step,prefix,suffix,hardMax}){
+  const[ed,setEd]=useState(false);const[dr,setDr]=useState("");const ref=useRef(null);
+  const cap=hardMax||sliderMax;
+  const go=()=>{setDr(String(value));setEd(true);setTimeout(()=>ref.current?.select(),10);};
+  const ok=()=>{let n=parseFloat(dr.replace(/[^0-9.]/g,""));if(isNaN(n))n=min;n=Math.max(min,Math.min(n,cap));setValue(n);setEd(false);};
+  return(<>
+    {ed?<input ref={ref} autoFocus type="text" value={dr} onChange={e=>setDr(e.target.value)} onBlur={ok} onKeyDown={e=>{if(e.key==="Enter")ok();if(e.key==="Escape")setEd(false);}} className="slider-val" style={{fontSize:28,fontWeight:800,color:"var(--navy)",fontVariantNumeric:"tabular-nums",background:"transparent",border:"none",borderBottom:"2px solid var(--accent)",outline:"none",width:"100%",fontFamily:"var(--font)",padding:0,height:38}}/>
+    :<div onClick={go} className="slider-val" style={{fontSize:28,fontWeight:800,color:"var(--navy)",fontVariantNumeric:"tabular-nums",cursor:"pointer",borderBottom:"2px solid transparent",transition:"border-color 0.15s",height:38,display:"flex",alignItems:"flex-end"}} onMouseOver={e=>e.currentTarget.style.borderBottomColor="var(--border2)"} onMouseOut={e=>e.currentTarget.style.borderBottomColor="transparent"}>{prefix}{typeof value==="number"&&value%1===0?value.toLocaleString():value}{suffix}</div>}
+    <div style={{marginTop:10}}><input type="range" min={min} max={sliderMax} step={step} value={Math.min(value,sliderMax)} onChange={e=>setValue(Number(e.target.value))}/></div>
+    <div style={{display:"flex",justifyContent:"space-between",fontSize:10,color:"var(--text3)",marginTop:4}}><span>{prefix}{min.toLocaleString()}{suffix}</span><span>{prefix}{sliderMax.toLocaleString()}{suffix}</span></div>
+  </>);
+}
+
+const P=[
+  {name:"Ultra Conservative",rate:2.5,color:"#64748b",risk:"Very Low",desc:"Capital parking. Treasury bills and money market with minimal equity exposure.",h:[{t:"BIL",n:"SPDR 1-3 Mo T-Bill",p:25,s:"Treasury"},{t:"SHV",n:"iShares Short Treasury",p:20,s:"Treasury"},{t:"SGOV",n:"iShares 0-3 Mo Treasury",p:15,s:"Treasury"},{t:"BND",n:"Vanguard Total Bond",p:15,s:"Bond"},{t:"VTIP",n:"Vanguard TIPS ETF",p:10,s:"Bond"},{t:"VYM",n:"Vanguard High Dividend",p:8,s:"ETF"},{t:"JNJ",n:"Johnson & Johnson",p:4,s:"Healthcare"},{t:"PG",n:"Procter & Gamble",p:3,s:"Staples"}]},
+  {name:"Conservative Income",rate:5,color:"#94a3b8",risk:"Low",desc:"Capital preservation with income. Heavy bonds and dividend aristocrats.",h:[{t:"BND",n:"Vanguard Total Bond",p:25,s:"Bond"},{t:"SHV",n:"Treasury Bills ETF",p:15,s:"Treasury"},{t:"VYM",n:"Vanguard High Dividend",p:15,s:"ETF"},{t:"JNJ",n:"Johnson & Johnson",p:10,s:"Healthcare"},{t:"PG",n:"Procter & Gamble",p:10,s:"Staples"},{t:"KO",n:"Coca-Cola",p:8,s:"Staples"},{t:"O",n:"Realty Income",p:9,s:"Real Estate"},{t:"DUK",n:"Duke Energy",p:8,s:"Utilities"}]},
+  {name:"Balanced",rate:7.5,color:"#2c3e50",risk:"Medium",desc:"Classic diversified portfolio. Growth equities blended with bond stability.",h:[{t:"SPY",n:"S&P 500 ETF",p:20,s:"Index"},{t:"AGG",n:"US Aggregate Bond",p:15,s:"Bond"},{t:"AAPL",n:"Apple",p:10,s:"Technology"},{t:"MSFT",n:"Microsoft",p:10,s:"Technology"},{t:"JPM",n:"JPMorgan Chase",p:8,s:"Financials"},{t:"AMZN",n:"Amazon",p:8,s:"Consumer"},{t:"UNH",n:"UnitedHealth",p:7,s:"Healthcare"},{t:"XOM",n:"ExxonMobil",p:7,s:"Energy"},{t:"PLD",n:"Prologis",p:5,s:"Real Estate"},{t:"VXUS",n:"Intl Stocks ETF",p:5,s:"International"},{t:"NEE",n:"NextEra Energy",p:5,s:"Utilities"}]},
+  {name:"Growth",rate:10,color:"#c9a55a",risk:"Medium-High",desc:"Equity-heavy with a tech tilt. Built for long horizons and volatility tolerance.",h:[{t:"AAPL",n:"Apple",p:12,s:"Technology"},{t:"MSFT",n:"Microsoft",p:10,s:"Technology"},{t:"NVDA",n:"Nvidia",p:10,s:"Technology"},{t:"AMZN",n:"Amazon",p:9,s:"Consumer"},{t:"GOOG",n:"Alphabet",p:8,s:"Technology"},{t:"META",n:"Meta Platforms",p:7,s:"Technology"},{t:"V",n:"Visa",p:7,s:"Financials"},{t:"LLY",n:"Eli Lilly",p:6,s:"Healthcare"},{t:"TSLA",n:"Tesla",p:6,s:"Consumer"},{t:"JPM",n:"JPMorgan Chase",p:5,s:"Financials"},{t:"HD",n:"Home Depot",p:5,s:"Consumer"},{t:"CRM",n:"Salesforce",p:4,s:"Technology"},{t:"CAT",n:"Caterpillar",p:5,s:"Industrials"},{t:"NFLX",n:"Netflix",p:6,s:"Communication"}]},
+  {name:"Aggressive Growth",rate:12.5,color:"#f59e0b",risk:"High",desc:"Tech and growth dominant. Higher-beta with emerging market exposure. No bonds.",h:[{t:"NVDA",n:"Nvidia",p:14,s:"Technology"},{t:"AMZN",n:"Amazon",p:10,s:"Consumer"},{t:"AMD",n:"AMD",p:9,s:"Technology"},{t:"META",n:"Meta Platforms",p:8,s:"Technology"},{t:"TSLA",n:"Tesla",p:8,s:"Consumer"},{t:"AVGO",n:"Broadcom",p:8,s:"Technology"},{t:"NFLX",n:"Netflix",p:7,s:"Communication"},{t:"CRWD",n:"CrowdStrike",p:6,s:"Technology"},{t:"PANW",n:"Palo Alto Networks",p:6,s:"Technology"},{t:"GS",n:"Goldman Sachs",p:5,s:"Financials"},{t:"COP",n:"ConocoPhillips",p:5,s:"Energy"},{t:"VWO",n:"Emerging Markets ETF",p:7,s:"International"},{t:"COIN",n:"Coinbase",p:7,s:"Financials"}]},
+  {name:"High Conviction",rate:15,color:"#ef4444",risk:"Very High",desc:"Concentrated in semiconductors, AI, cybersecurity, and disruptive fintech.",h:[{t:"NVDA",n:"Nvidia",p:16,s:"Technology"},{t:"AMD",n:"AMD",p:10,s:"Technology"},{t:"AVGO",n:"Broadcom",p:10,s:"Technology"},{t:"MRVL",n:"Marvell Technology",p:7,s:"Technology"},{t:"PLTR",n:"Palantir",p:8,s:"Technology"},{t:"CRWD",n:"CrowdStrike",p:7,s:"Technology"},{t:"NET",n:"Cloudflare",p:6,s:"Technology"},{t:"TSLA",n:"Tesla",p:8,s:"Consumer"},{t:"COIN",n:"Coinbase",p:7,s:"Financials"},{t:"SOFI",n:"SoFi Technologies",p:6,s:"Financials"},{t:"AMZN",n:"Amazon",p:8,s:"Consumer"},{t:"META",n:"Meta Platforms",p:7,s:"Technology"}]},
+  {name:"Speculative Growth",rate:17.5,color:"#dc2626",risk:"Extreme",desc:"Theme-driven AI, crypto, and disruptive tech bets. Leveraged exposure included.",h:[{t:"NVDA",n:"Nvidia",p:14,s:"Technology"},{t:"TQQQ",n:"Leveraged Nasdaq 3x",p:10,s:"Leveraged"},{t:"AMD",n:"AMD",p:9,s:"Technology"},{t:"PLTR",n:"Palantir",p:9,s:"Technology"},{t:"COIN",n:"Coinbase",p:8,s:"Financials"},{t:"TSLA",n:"Tesla",p:8,s:"Consumer"},{t:"DKNG",n:"DraftKings",p:6,s:"Consumer"},{t:"MSTR",n:"MicroStrategy",p:7,s:"Technology"},{t:"CRWD",n:"CrowdStrike",p:6,s:"Technology"},{t:"SOFI",n:"SoFi Technologies",p:6,s:"Financials"},{t:"VWO",n:"Emerging Markets ETF",p:5,s:"International"},{t:"MRVL",n:"Marvell Technology",p:6,s:"Technology"},{t:"NET",n:"Cloudflare",p:6,s:"Technology"}]},
+  {name:"Maximum Risk",rate:20,color:"#991b1b",risk:"Extreme",desc:"Leveraged and hyper-concentrated. Best-case bull scenario, not sustainable long-term.",h:[{t:"TQQQ",n:"Leveraged Nasdaq 3x",p:18,s:"Leveraged"},{t:"SOXL",n:"Leveraged Semis 3x",p:8,s:"Leveraged"},{t:"NVDA",n:"Nvidia",p:14,s:"Technology"},{t:"COIN",n:"Coinbase",p:10,s:"Financials"},{t:"MSTR",n:"MicroStrategy",p:10,s:"Technology"},{t:"TSLA",n:"Tesla",p:10,s:"Consumer"},{t:"AMD",n:"AMD",p:8,s:"Technology"},{t:"PLTR",n:"Palantir",p:8,s:"Technology"},{t:"SOFI",n:"SoFi Technologies",p:7,s:"Financials"},{t:"DKNG",n:"DraftKings",p:7,s:"Consumer"}]},
+];
+const TC={"Technology":"#6366f1","Consumer":"#f59e0b","Staples":"#a78bfa","Financials":"#34d399","Healthcare":"#f472b6","Energy":"#ef4444","Industrials":"#60a5fa","Real Estate":"#2dd4bf","Utilities":"#fbbf24","Communication":"#fb923c","Index":"#94a3b8","Bond":"#64748b","ETF":"#8b5cf6","International":"#06b6d4","Treasury":"#475569","Leveraged":"#dc2626"};
+
+const MILE_MSG={5e4:"A strong foundation. Most Americans never reach this milestone.",1e5:"Six figures. You've outpaced the median American savings account.",25e4:"Your investment gains are starting to outpace your contributions. Compounding is taking over.",5e5:"Half a million. Your portfolio generates meaningful returns each year — even in modest markets.",1e6:"Seven figures. Time and consistency were the multiplier.",2e6:"At a 4% withdrawal rate, this supports roughly $80,000 per year indefinitely.",5e6:"Your portfolio now generates more annual income than most careers.",1e7:"Top 0.1% of U.S. households by investable assets.",5e7:"Institutional-scale capital. Your portfolio rivals small endowment funds.",1e8:"Nine figures. Generational dynasty wealth.",5e8:"Half a billion. Capital at this scale moves markets.",1e9:"Billionaire territory. Your portfolio exceeds most public companies' market caps.",1e10:"Your wealth rivals sovereign wealth funds.",1e11:"Among the wealthiest entities on the planet.",1e12:"Congratulations — you've out-compounded most nations' GDP."};
+const MILE_KEYS=[5e4,1e5,25e4,5e5,1e6,2e6,5e6,1e7,5e7,1e8,5e8,1e9,1e10,1e11,1e12];
+
+function Chart1({data,maxVal,years}){
+  const ref=useRef(null);const[hv,setHv]=useState(null);const cw=680,ch=260,pad={t:30,r:65,b:36,l:58},pw=cw-pad.l-pad.r,ph=ch-pad.t-pad.b;
+  const xS=useCallback(y=>pad.l+(y/years)*pw,[years]);const yS=useCallback(v=>pad.t+ph-(maxVal>0?Math.min(v/maxVal,1)*ph:0),[maxVal]);
+  const mk=k=>data.map((d,i)=>`${i===0?"M":"L"}${xS(d.year)},${yS(d[k])}`).join(" ");
+  const tl=mk("total"),ta=tl+` L${xS(years)},${yS(0)} L${xS(0)},${yS(0)} Z`,cl=mk("contributed"),ca=cl+` L${xS(years)},${yS(0)} L${xS(0)},${yS(0)} Z`;
+  const co=data.find(d=>d.growth>d.contributed);const fi=data[data.length-1];
+  const yt=[];let st=maxVal>1e14?5e13:maxVal>1e13?5e12:maxVal>1e12?5e11:maxVal>1e11?5e10:maxVal>1e10?5e9:maxVal>1e9?5e8:maxVal>1e8?5e7:maxVal>1e7?5e6:maxVal>5e6?2e6:maxVal>2e6?1e6:maxVal>5e5?25e4:maxVal>1e5?5e4:1e4;
+  for(let v=0;v<=maxVal;v+=st)yt.push(v);while(yt.length>7){st*=2;yt.length=0;for(let v=0;v<=maxVal;v+=st)yt.push(v);}
+  const xs=years<=10?2:years<=20?5:10;const xt=[];for(let y=0;y<=years;y+=xs)xt.push(y);if(!xt.includes(years))xt.push(years);
+  const mv=useCallback(e=>{const s=ref.current;if(!s)return;const r=s.getBoundingClientRect();const cx=e.touches?e.touches[0].clientX:e.clientX;const sx=(cx-r.left)/r.width*cw,yr=Math.max(0,Math.min(years,Math.round(((sx-pad.l)/pw)*years))),pt=data[yr];if(pt)setHv({year:yr,x:xS(yr),total:pt.total,contributed:pt.contributed});},[data,years,xS]);
+  return(<svg ref={ref} viewBox={`0 0 ${cw} ${ch}`} style={{width:"100%",height:"auto",display:"block",overflow:"visible",cursor:"crosshair",touchAction:"none"}} onMouseMove={mv} onTouchMove={mv} onMouseLeave={()=>setHv(null)} onTouchEnd={()=>setHv(null)}>
+    {yt.map(v=><g key={v}><line x1={pad.l} y1={yS(v)} x2={cw-pad.r} y2={yS(v)} stroke="var(--border)" strokeWidth={1}/><text x={pad.l-8} y={yS(v)+4} textAnchor="end" fontSize={10} fill="var(--text3)" fontFamily="var(--font)">{fmt(v)}</text></g>)}
+    {xt.map(y=><text key={y} x={xS(y)} y={ch-8} textAnchor="middle" fontSize={10} fill="var(--text3)" fontFamily="var(--font)">Yr {y}</text>)}
+    <path d={ta} fill="var(--navy)" opacity={.06}/><path d={ca} fill="var(--navy)" opacity={.1}/><path d={cl} fill="none" stroke="var(--border2)" strokeWidth={1.5} strokeDasharray="4,4"/><path d={tl} fill="none" stroke="var(--navy)" strokeWidth={2.5} strokeLinecap="round" strokeLinejoin="round"/>
+    {co&&!hv&&<g><line x1={xS(co.year)} y1={pad.t} x2={xS(co.year)} y2={pad.t+ph} stroke="var(--accent)" strokeWidth={1} strokeDasharray="3,3" opacity={.5}/><circle cx={xS(co.year)} cy={yS(co.total)} r={3.5} fill="var(--accent)"/></g>}
+    {!hv&&<><circle cx={xS(years)} cy={yS(fi.total)} r={4} fill="var(--navy)"/><text x={xS(years)+8} y={yS(fi.total)+4} textAnchor="start" fontSize={12} fontWeight={700} fill="var(--navy)" fontFamily="var(--font)">{fmt(fi.total)}</text></>}
+    {hv&&<g><line x1={hv.x} y1={pad.t} x2={hv.x} y2={pad.t+ph} stroke="var(--navy)" strokeWidth={1} opacity={.3}/><circle cx={hv.x} cy={yS(hv.total)} r={5} fill="var(--navy)" stroke="var(--bg)" strokeWidth={2}/><circle cx={hv.x} cy={yS(hv.contributed)} r={3.5} fill="var(--border2)"/><rect x={hv.x-55} y={pad.t-28} width={110} height={24} rx={6} fill="var(--navy)"/><text x={hv.x} y={pad.t-12} textAnchor="middle" fontSize={11} fontWeight={700} fill="#fff" fontFamily="var(--font)">Yr {hv.year} · {fmt(hv.total)}</text></g>}
+    <rect x={pad.l} y={pad.t} width={pw} height={ph} fill="transparent"/></svg>);
+}
+
+function ChartMulti({lines,years,maxVal}){
+  const svgR=useRef(null),conR=useRef(null);const[hv,setHv]=useState(null);const cw=680,ch=300,pad={t:30,r:75,b:36,l:58},pw=cw-pad.l-pad.r,ph=ch-pad.t-pad.b;
+  const xS=useCallback(y=>pad.l+(y/years)*pw,[years]);const yS=useCallback(v=>pad.t+ph-(maxVal>0?Math.min(v/maxVal,1)*ph:0),[maxVal]);
+  const yt=[];let st=maxVal>1e14?5e13:maxVal>1e13?5e12:maxVal>1e12?5e11:maxVal>1e11?5e10:maxVal>1e10?5e9:maxVal>1e9?5e8:maxVal>1e8?5e7:maxVal>1e7?5e6:maxVal>5e6?2e6:maxVal>2e6?1e6:maxVal>5e5?25e4:maxVal>1e5?5e4:1e4;
+  for(let v=0;v<=maxVal;v+=st)yt.push(v);while(yt.length>7){st*=2;yt.length=0;for(let v=0;v<=maxVal;v+=st)yt.push(v);}
+  const xs=years<=10?2:years<=20?5:10;const xt=[];for(let y=0;y<=years;y+=xs)xt.push(y);if(!xt.includes(years))xt.push(years);
+  const ep=lines.map(l=>{const la=l.data[l.data.length-1];return{...l,yP:yS(la.total)};}).sort((a,b)=>a.yP-b.yP);for(let i=1;i<ep.length;i++){if(ep[i].yP-ep[i-1].yP<16)ep[i].yP=ep[i-1].yP+16;}const lm={};ep.forEach(p=>{lm[p.label]=p.yP;});
+  const mv=useCallback(e=>{const s=svgR.current;if(!s)return;const r=s.getBoundingClientRect();const cx=e.touches?e.touches[0].clientX:e.clientX;const sx=(cx-r.left)/r.width*cw,yr=Math.max(0,Math.min(years,Math.round(((sx-pad.l)/pw)*years)));const vs=lines.map(l=>{const pt=l.data[yr];return{label:l.label,color:l.color,primary:l.primary,total:pt?pt.total:0};});setHv({year:yr,x:xS(yr),pxX:cx-r.left,vals:vs});},[lines,years,xS]);
+  return(<div ref={conR} style={{position:"relative"}}>
+    <svg ref={svgR} viewBox={`0 0 ${cw} ${ch}`} style={{width:"100%",height:"auto",display:"block",overflow:"visible",cursor:"crosshair",touchAction:"none"}} onMouseMove={mv} onTouchMove={mv} onMouseLeave={()=>setHv(null)} onTouchEnd={()=>setHv(null)}>
+      {yt.map(v=><g key={v}><line x1={pad.l} y1={yS(v)} x2={cw-pad.r} y2={yS(v)} stroke="var(--border)" strokeWidth={1}/><text x={pad.l-8} y={yS(v)+4} textAnchor="end" fontSize={10} fill="var(--text3)" fontFamily="var(--font)">{fmt(v)}</text></g>)}
+      {xt.map(y=><text key={y} x={xS(y)} y={ch-8} textAnchor="middle" fontSize={10} fill="var(--text3)" fontFamily="var(--font)">Yr {y}</text>)}
+      {lines.map(l=>{const pa=l.data.map((d,i)=>`${i===0?"M":"L"}${xS(d.year)},${yS(d.total)}`).join(" ");const ar=pa+` L${xS(l.data[l.data.length-1].year)},${yS(0)} L${xS(l.data[0].year)},${yS(0)} Z`;const la=l.data[l.data.length-1];const ly=lm[l.label]||yS(la.total);
+        return<g key={l.label}><path d={ar} fill={l.color} opacity={.03}/><path d={pa} fill="none" stroke={l.color} strokeWidth={l.primary?2.5:1.8} strokeLinecap="round" strokeLinejoin="round" opacity={l.primary?1:.55} strokeDasharray={l.primary?"":"5,4"}/>{!hv&&<><circle cx={xS(la.year)} cy={yS(la.total)} r={l.primary?4:3} fill={l.color} opacity={l.primary?1:.65}/><text x={xS(la.year)+8} y={ly+4} textAnchor="start" fontSize={l.primary?12:10} fontWeight={700} fill={l.color} fontFamily="var(--font)" opacity={l.primary?1:.75}>{fmt(la.total)}</text></>}</g>})}
+      {hv&&<g><line x1={hv.x} y1={pad.t} x2={hv.x} y2={pad.t+ph} stroke="var(--navy)" strokeWidth={1} opacity={.3}/>{hv.vals.map(v=><circle key={v.label} cx={hv.x} cy={yS(v.total)} r={v.primary?5:3.5} fill={v.color} stroke="var(--bg)" strokeWidth={2}/>)}</g>}
+      <rect x={pad.l} y={pad.t} width={pw} height={ph} fill="transparent"/></svg>
+    {hv&&<div style={{position:"absolute",top:0,left:Math.max(80,Math.min(hv.pxX,(conR.current?.offsetWidth||600)-160)),transform:"translateX(-50%)",background:"var(--navy)",borderRadius:10,padding:"10px 14px",pointerEvents:"none",zIndex:10,minWidth:140,boxShadow:"0 4px 16px rgba(0,0,0,.15)"}}>
+      <div style={{fontSize:12,fontWeight:800,color:"#fff",marginBottom:6,textAlign:"center"}}>Year {hv.year}</div>
+      {hv.vals.map(v=><div key={v.label} style={{display:"flex",alignItems:"center",justifyContent:"space-between",gap:10,padding:"2px 0"}}><div style={{display:"flex",alignItems:"center",gap:5}}><div style={{width:6,height:6,borderRadius:1,background:v.color,flexShrink:0}}/><span style={{fontSize:9,color:"rgba(255,255,255,.6)",whiteSpace:"nowrap"}}>{v.label}</span></div><span style={{fontSize:10,fontWeight:700,color:v.color,fontVariantNumeric:"tabular-nums"}}>{fmt(v.total)}</span></div>)}
+    </div>}</div>);
+}
+
+function Tab1({ini,setIni,mo,setMo,rate,setRate,yrs,setYrs,freq,setFreq}){
+  const moI=freq==="Annual"?mo/12:mo;
+  const data=useMemo(()=>calcData(ini,moI,rate,yrs),[ini,moI,rate,yrs]);
+  const fi=data[data.length-1];const co=data.find(d=>d.growth>d.contributed);
+  const iMax=freq==="Annual"?120000:10000;const iStep=freq==="Annual"?1000:50;
+  const sw=f=>{if(f===freq)return;if(f==="Annual"){setMo(Math.min(mo*12,120000));}else{setMo(Math.min(Math.round(mo/12),10000));}setFreq(f);};
+  const re=MILE_KEYS.filter(m=>fi.total>=m&&m>ini).map(m=>({amount:m,year:(data.find(d=>d.total>=m)||{}).year}));
+  return(<div style={{animation:"fadeIn .35s ease"}}>
+    <div className="grid-2" style={{marginBottom:24}}>
+      <div><div style={{marginBottom:12,height:20}}><Label>Starting Balance</Label></div><SliderRow value={ini} setValue={setIni} min={0} sliderMax={1000000} step={1000} prefix="$" suffix="" hardMax={1000000}/></div>
+      <div><div style={{display:"flex",alignItems:"center",justifyContent:"space-between",marginBottom:12,height:20}}><Label>{freq==="Annual"?"Annual":"Monthly"} Investment</Label><div style={{display:"flex"}}>{["Monthly","Annual"].map(f=><button key={f} onClick={()=>sw(f)} style={{padding:"4px 10px",fontSize:9,fontWeight:700,letterSpacing:".08em",textTransform:"uppercase",fontFamily:"var(--font)",cursor:"pointer",border:"1px solid var(--border)",borderRadius:f==="Monthly"?"5px 0 0 5px":"0 5px 5px 0",background:freq===f?"var(--navy)":"transparent",color:freq===f?"#fff":"var(--text3)",transition:"all .15s",marginLeft:f==="Annual"?-1:0}}>{f}</button>)}</div></div><SliderRow value={mo} setValue={v=>setMo(Math.min(v,iMax))} min={0} sliderMax={iMax} step={iStep} prefix="$" suffix="" hardMax={iMax}/></div>
+    </div>
+    <div className="grid-2" style={{marginBottom:40}}>
+      <div><div style={{marginBottom:12,height:20}}><Label>Annual Return</Label></div><SliderRow value={rate} setValue={setRate} min={1} sliderMax={50} step={0.5} prefix="" suffix="%" hardMax={50}/></div>
+      <div><div style={{marginBottom:12,height:20}}><Label>Time Horizon</Label></div><SliderRow value={yrs} setValue={setYrs} min={1} sliderMax={50} step={1} prefix="" suffix=" yr" hardMax={50}/></div>
+    </div>
+    <div className="grid-3" style={{marginBottom:40}}>{[{l:"Total Value",v:fmtSmart(fi.total),c:"var(--navy)"},{l:"Total Contributed",v:fmtSmart(fi.contributed),c:"var(--text2)"},{l:"Investment Growth",v:fmtSmart(fi.growth),c:"var(--green)"}].map(x=><div key={x.l} style={{background:"var(--surface)",border:"1px solid var(--border)",borderRadius:12,padding:"20px 22px",overflow:"hidden"}}><Label>{x.l}</Label><div className="summary-val" style={{fontSize:26,fontWeight:800,color:x.c,fontVariantNumeric:"tabular-nums",marginTop:6,whiteSpace:"nowrap"}}>{x.v}</div></div>)}</div>
+    <div style={{background:"var(--surface)",border:"1px solid var(--border)",borderRadius:12,padding:"20px",marginBottom:40}}><Label>Projected Growth</Label><div style={{marginTop:8}}><Chart1 data={data} maxVal={fi.total} years={yrs}/></div><div style={{display:"flex",gap:16,marginTop:14,justifyContent:"center",flexWrap:"wrap"}}><div style={{display:"flex",alignItems:"center",gap:6}}><span style={{width:14,height:2.5,borderRadius:2,background:"var(--navy)",display:"inline-block"}}/><span style={{fontSize:11,color:"var(--text3)"}}>Total Value</span></div><div style={{display:"flex",alignItems:"center",gap:6}}><span style={{width:14,borderTop:"1.5px dashed var(--border2)",display:"inline-block"}}/><span style={{fontSize:11,color:"var(--text3)"}}>Contributed</span></div>{co&&<div style={{display:"flex",alignItems:"center",gap:6}}><span style={{width:8,height:8,borderRadius:"50%",background:"var(--accent)",display:"inline-block"}}/><span style={{fontSize:11,color:"var(--text3)"}}>Growth exceeds contributions</span></div>}</div></div>
+    {re.length>0&&<div style={{marginBottom:40}}><Label>Milestones</Label><div className={re.length>3?"grid-2-mile":""} style={re.length<=3?{display:"grid",gridTemplateColumns:"1fr",gap:12,marginTop:8}:{marginTop:8}}>{re.map(m=><div key={m.amount} style={{background:"var(--surface)",border:"1px solid var(--border)",borderRadius:12,padding:"18px 20px"}}><div style={{display:"flex",justifyContent:"space-between",alignItems:"baseline",marginBottom:8}}><span style={{fontWeight:800,color:"var(--navy)",fontSize:18,fontVariantNumeric:"tabular-nums"}}>{fmtSmart(m.amount)}</span><span style={{fontSize:12,color:"var(--accent)",fontWeight:700}}>Year {m.year}</span></div><div style={{width:24,height:2,background:"var(--accent)",borderRadius:1,marginBottom:8}}/><p style={{fontSize:13,color:"var(--text2)",lineHeight:1.55,margin:0}}>{MILE_MSG[m.amount]}</p></div>)}</div></div>}
+    <div style={{marginBottom:20}}><Label>Year-by-Year Breakdown</Label><div style={{background:"var(--surface)",border:"1px solid var(--border)",borderRadius:12,overflow:"hidden",marginTop:8}}><div style={{display:"grid",gridTemplateColumns:"50px 1fr 1fr 1fr",padding:"10px 16px",borderBottom:"1px solid var(--border)",fontSize:9,fontWeight:700,letterSpacing:".1em",textTransform:"uppercase",color:"var(--text3)"}}><span>Year</span><span style={{textAlign:"right"}}>In</span><span style={{textAlign:"right"}}>Growth</span><span style={{textAlign:"right"}}>Total</span></div>{data.filter(d=>d.year>0&&(d.year%(yrs<=15?1:yrs<=25?2:5)===0||d.year===yrs)).map(d=><div key={d.year} style={{display:"grid",gridTemplateColumns:"50px 1fr 1fr 1fr",padding:"10px 16px",borderBottom:"1px solid var(--border)",fontSize:12}}><span style={{fontWeight:700,color:"var(--navy)"}}>{d.year}</span><span style={{textAlign:"right",color:"var(--text2)",fontVariantNumeric:"tabular-nums"}}>{fmtSmart(d.contributed)}</span><span style={{textAlign:"right",color:"var(--green)",fontVariantNumeric:"tabular-nums"}}>{fmtSmart(d.growth)}</span><span style={{textAlign:"right",fontWeight:700,color:"var(--navy)",fontVariantNumeric:"tabular-nums"}}>{fmtSmart(d.total)}</span></div>)}</div></div>
+  </div>);
+}
+
+function Tab2({ini,mo,yrs,freq,setRate}){
+  const moI=freq==="Annual"?mo/12:mo;const[exp,setExp]=useState(null);const comp=useMemo(()=>P.map(p=>({...p,fv:calcFV(ini,moI,p.rate,yrs)})),[ini,moI,yrs]);
+  return(<div style={{animation:"fadeIn .35s ease"}}>
+    <p style={{fontSize:14,color:"var(--text2)",marginBottom:16,lineHeight:1.6}}>What does a given return look like? These portfolios show how risk translates into real allocations and projected outcomes.</p>
+    <p style={{fontSize:12,color:"var(--text3)",marginBottom:24,fontStyle:"italic"}}>Returns above 20% are speculative and not represented by model portfolios.</p>
+    <div style={{background:"var(--surface)",border:"1px solid var(--border)",borderRadius:12,padding:"16px 20px",marginBottom:24}}><div style={{fontSize:10,fontWeight:700,letterSpacing:".1em",textTransform:"uppercase",color:"var(--text3)",marginBottom:12}}>Projected Value — {fmtSmart(ini)} + {fmtSmart(freq==="Annual"?mo:mo*12)}/yr · {yrs}yr</div><div style={{display:"flex",flexDirection:"column",gap:8}}>{comp.map(p=>{const mx=comp[comp.length-1].fv,pc=mx>0?(p.fv/mx)*100:0,a=exp===p.name;return<div key={p.name} style={{display:"flex",alignItems:"center",gap:8,cursor:"pointer",opacity:a?1:.65,transition:"opacity .15s"}} onClick={()=>setExp(a?null:p.name)} onMouseOver={e=>e.currentTarget.style.opacity="1"} onMouseOut={e=>{if(!a)e.currentTarget.style.opacity=".65"}}><span style={{fontSize:9,fontWeight:700,color:"var(--text2)",width:90,flexShrink:0,textAlign:"right"}}>{p.name}</span><div style={{flex:1,height:18,background:"var(--bg)",borderRadius:4,overflow:"hidden"}}><div style={{height:"100%",borderRadius:4,width:pc+"%",background:p.color,opacity:a?.8:.5,transition:"all .4s"}}/></div><span style={{fontSize:11,fontWeight:700,color:p.color,width:55,fontVariantNumeric:"tabular-nums",flexShrink:0}}>{fmt(p.fv)}</span><span style={{fontSize:9,color:"var(--text3)",width:30,textAlign:"right"}}>{p.rate}%</span></div>})}</div></div>
+    <div className="grid-2-port">{P.map(p=>{const fv=calcFV(ini,moI,p.rate,yrs),a=exp===p.name,sc={};p.h.forEach(x=>{sc[x.s]=(sc[x.s]||0)+x.p});const sE=Object.entries(sc).sort((a,b)=>b[1]-a[1]);
+      return<div key={p.name} style={{background:"var(--surface)",border:a?`2px solid ${p.color}`:"1px solid var(--border)",borderRadius:12,padding:a?"17px 19px":"18px 20px",cursor:"pointer",transition:"all .15s"}} onClick={()=>setExp(a?null:p.name)} onMouseOver={e=>{if(!a)e.currentTarget.style.borderColor="var(--border2)"}} onMouseOut={e=>{if(!a)e.currentTarget.style.borderColor="var(--border)"}}>
+        <div style={{display:"flex",justifyContent:"space-between",alignItems:"flex-start",marginBottom:6}}><div><div style={{display:"flex",alignItems:"center",gap:6,marginBottom:2}}><div style={{width:8,height:8,borderRadius:2,background:p.color}}/><span style={{fontSize:14,fontWeight:800,color:"var(--navy)"}}>{p.name}</span></div><span style={{fontSize:10,color:"var(--text3)"}}>{p.rate}% · {p.risk}</span></div><div style={{textAlign:"right"}}><div style={{fontSize:16,fontWeight:800,color:p.color,fontVariantNumeric:"tabular-nums"}}>{fmt(fv)}</div><div style={{fontSize:9,color:"var(--text3)"}}>{yrs}yr</div></div></div>
+        <p style={{fontSize:11,color:"var(--text3)",lineHeight:1.5,marginBottom:10}}>{p.desc}</p>
+        <div style={{display:"flex",height:5,borderRadius:3,overflow:"hidden",gap:1,marginBottom:a?12:0}}>{p.h.map(x=><div key={x.t} style={{width:x.p+"%",background:TC[x.s]||"#94a3b8",opacity:.6,borderRadius:2}}/>)}</div>
+        {a&&<div style={{animation:"fadeIn .25s ease"}}><div style={{marginBottom:12}}><div style={{fontSize:9,fontWeight:700,letterSpacing:".12em",textTransform:"uppercase",color:"var(--text3)",marginBottom:6}}>Holdings</div>{p.h.map(x=><div key={x.t} style={{display:"flex",alignItems:"center",justifyContent:"space-between",padding:"4px 0",borderBottom:"1px solid var(--border)"}}><div style={{display:"flex",alignItems:"center",gap:6}}><div style={{width:5,height:5,borderRadius:1,background:TC[x.s]||"#94a3b8",flexShrink:0}}/><span style={{fontSize:12,fontWeight:700,color:"var(--navy)",width:38}}>{x.t}</span><span style={{fontSize:11,color:"var(--text2)"}}>{x.n}</span></div><span style={{fontSize:11,fontWeight:700,color:"var(--text2)",fontVariantNumeric:"tabular-nums"}}>{x.p}%</span></div>)}</div>
+          <div style={{marginBottom:12}}><div style={{fontSize:9,fontWeight:700,letterSpacing:".12em",textTransform:"uppercase",color:"var(--text3)",marginBottom:6}}>Sectors</div><div style={{display:"flex",flexWrap:"wrap",gap:5}}>{sE.map(([s,v])=><span key={s} style={{fontSize:9,fontWeight:600,padding:"2px 7px",borderRadius:4,background:(TC[s]||"#94a3b8")+"14",color:TC[s]||"#94a3b8",border:"1px solid "+(TC[s]||"#94a3b8")+"22"}}>{s} {v}%</span>)}</div></div>
+          <button onClick={e=>{e.stopPropagation();setRate(p.rate);}} style={{width:"100%",padding:9,borderRadius:8,border:"1px solid "+p.color+"44",background:p.color+"0a",color:p.color,fontSize:11,fontWeight:700,fontFamily:"var(--font)",textTransform:"uppercase",letterSpacing:".06em",cursor:"pointer"}} onMouseOver={e=>e.target.style.background=p.color+"18"} onMouseOut={e=>e.target.style.background=p.color+"0a"}>Apply {p.rate}%</button></div>}
+      </div>})}</div></div>);
+}
+
+function Tab3({ini,mo,rate,yrs,freq}){
+  const moI=freq==="Annual"?mo/12:mo;const dl=[0,1,3,5,10],cl=["var(--navy)","#3d8b6e","#c9a55a","#f59e0b","#ef4444"];
+  const sc=useMemo(()=>dl.map((d,i)=>{const ey=Math.max(0,yrs-d),da=calcData(ini,moI,rate,ey),pa=[];for(let y=0;y<=yrs;y++){if(y<d)pa.push({year:y,total:ini,contributed:ini,growth:0});else{const pt=da[y-d];if(pt)pa.push({...pt,year:y});}}return{delay:d,label:d===0?"Start now":`Wait ${d}yr`,data:pa,final:pa[pa.length-1],color:cl[i],primary:d===0,ey};}),[ini,moI,rate,yrs]);
+  const mx=Math.max(...sc.map(s=>s.final.total)),sn=sc[0].final.total;
+  return(<div style={{animation:"fadeIn .35s ease"}}>
+    <p style={{fontSize:14,color:"var(--text2)",marginBottom:24,lineHeight:1.6}}>Time is the single most powerful variable in investing. Here's what happens if you delay by 1, 3, 5, or 10 years.</p>
+    <div style={{background:"var(--surface)",border:"1px solid var(--border)",borderRadius:12,padding:"20px",marginBottom:32}}><Label>Growth by Start Date</Label><div style={{marginTop:8}}><ChartMulti lines={sc} years={yrs} maxVal={mx}/></div><div style={{display:"flex",gap:12,marginTop:14,justifyContent:"center",flexWrap:"wrap"}}>{sc.map(s=><div key={s.delay} style={{display:"flex",alignItems:"center",gap:5}}><span style={{width:12,height:2.5,borderRadius:2,background:s.color,display:"inline-block",opacity:s.primary?1:.55}}/><span style={{fontSize:10,color:"var(--text3)"}}>{s.delay===0?"Start now":`Wait ${s.delay}yr${s.delay>1?"s":""}`}</span></div>)}</div></div>
+    <Label>Scenario Breakdown</Label>
+    <div style={{display:"grid",gridTemplateColumns:"1fr",gap:10,marginBottom:20,marginTop:8}}>{sc.map(s=>{const lo=sn-s.final.total,lp=sn>0?((lo/sn)*100).toFixed(1):0;return<div key={s.delay} style={{background:"var(--surface)",border:s.primary?"2px solid var(--navy)":"1px solid var(--border)",borderRadius:12,padding:s.primary?"17px 19px":"18px 20px"}}><div style={{display:"flex",alignItems:"center",justifyContent:"space-between",flexWrap:"wrap",gap:8}}><div style={{display:"flex",alignItems:"center",gap:8}}><div style={{width:10,height:10,borderRadius:2,background:s.color}}/><div><div style={{fontSize:14,fontWeight:800,color:"var(--navy)"}}>{s.delay===0?"Start now":`Wait ${s.delay} year${s.delay>1?"s":""}`}</div><div style={{fontSize:11,color:"var(--text3)"}}>{s.ey} years · {rate}%</div></div></div><div style={{textAlign:"right"}}><div style={{fontSize:20,fontWeight:800,color:s.color,fontVariantNumeric:"tabular-nums"}}>{fmtSmart(s.final.total)}</div>{s.delay>0&&<div style={{fontSize:11,color:"var(--red)",fontWeight:600}}>-{fmtSmart(lo)} ({lp}%)</div>}{s.delay===0&&<div style={{fontSize:11,color:"var(--green)",fontWeight:600}}>Maximum growth</div>}</div></div>{s.delay>0&&<div style={{marginTop:10}}><div style={{height:4,background:"var(--bg)",borderRadius:2,overflow:"hidden"}}><div style={{height:"100%",borderRadius:2,background:s.color,opacity:.5,width:Math.min(s.final.total/sn*100,100)+"%"}}/></div><div style={{fontSize:11,color:"var(--text3)",marginTop:4}}>{s.delay===1?"Even one year has a noticeable impact.":s.delay===3?"Three years creates a gap that's hard to close.":s.delay===5?"Five years costs more than most contribute in that time.":"A decade of delay is devastating."}</div></div>}</div>})}</div>
+    <div style={{background:"var(--surface)",border:"1px solid var(--border)",borderRadius:12,padding:"20px"}}><div className="takeaway-grid" style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:20}}><div><div style={{width:24,height:2,background:"var(--accent)",borderRadius:1,marginBottom:10}}/><div style={{fontSize:14,fontWeight:800,color:"var(--navy)",marginBottom:6}}>The Math</div><p style={{fontSize:13,color:"var(--text2)",lineHeight:1.6}}>Waiting 10 years loses the compounding on those contributions. The last 10 years are where the majority of wealth is built.</p></div><div><div style={{width:24,height:2,background:"var(--accent)",borderRadius:1,marginBottom:10}}/><div style={{fontSize:14,fontWeight:800,color:"var(--navy)",marginBottom:6}}>The Takeaway</div><p style={{fontSize:13,color:"var(--text2)",lineHeight:1.6}}>The best time to start was yesterday. The second best is today. Small amounts early outperform large amounts late.</p></div></div></div>
+  </div>);
+}
+
+function App(){
+  const[tab,setTab]=useState("projection");const[ini,setIni]=useState(10000);const[mo,setMo]=useState(500);const[rate,setRate]=useState(8);const[yrs,setYrs]=useState(30);const[freq,setFreq]=useState("Monthly");
+  return(<div className="main-wrap" style={{maxWidth:780,margin:"0 auto",padding:"48px 24px",animation:"fadeIn .5s ease"}}>
+    <div style={{marginBottom:32}}><h1 className="title-h1" style={{fontFamily:"var(--display)",fontSize:40,fontWeight:900,color:"var(--navy)",lineHeight:1.1,marginBottom:8}}>Growth Calculator</h1><p style={{color:"var(--text2)",fontSize:15,lineHeight:1.5}}>See how consistent investing compounds over time.</p></div>
+    <div className="tab-bar">{[{id:"projection",l:"Personal Projection"},{id:"portfolios",l:"Model Portfolios"},{id:"waiting",l:"Cost of Waiting"}].map(t=><button key={t.id} onClick={()=>setTab(t.id)} style={{padding:"12px 16px",fontSize:11,fontWeight:700,letterSpacing:".1em",textTransform:"uppercase",fontFamily:"var(--font)",cursor:"pointer",border:"none",borderBottom:tab===t.id?"2px solid var(--navy)":"2px solid transparent",background:"transparent",color:tab===t.id?"var(--navy)":"var(--text3)",transition:"all .15s",marginBottom:-1,flex:1,textAlign:"center"}}>{t.l}</button>)}</div>
+    {tab==="projection"&&<Tab1 ini={ini} setIni={setIni} mo={mo} setMo={setMo} rate={rate} setRate={setRate} yrs={yrs} setYrs={setYrs} freq={freq} setFreq={setFreq}/>}
+    {tab==="portfolios"&&<Tab2 ini={ini} mo={mo} yrs={yrs} freq={freq} setRate={r=>{setRate(r);setTab("projection");}}/>}
+    {tab==="waiting"&&<Tab3 ini={ini} mo={mo} rate={rate} yrs={yrs} freq={freq}/>}
+    <div style={{textAlign:"center",color:"var(--text3)",fontSize:11,paddingTop:32,lineHeight:1.6}}>For illustrative purposes only. Assumes fixed contributions and constant annual return compounded annually, with no taxes or fees. This tool is not financial advice. Model portfolios are hypothetical and do not represent actual investment recommendations. Past performance does not guarantee future results.</div>
+    <div style={{textAlign:"center",paddingTop:16,paddingBottom:40}}><span style={{fontSize:12,fontWeight:700,color:"var(--navy)",letterSpacing:".04em"}}>Built by Nicholas Trivisonno</span></div>
+  </div>);
+}
+ReactDOM.render(<App/>,document.getElementById("root"));
+</script>
+</body>
+</html>
